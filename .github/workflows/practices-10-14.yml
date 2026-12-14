@@ -1,0 +1,54 @@
+name: Practices 10–14
+on:
+  push:
+    paths: ['practice-1*/**', '.github/workflows/practices-10-14.yml']
+  pull_request:
+    paths: ['practice-1*/**', '.github/workflows/practices-10-14.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        practice: ['10', '11', '12', '13', '14']
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: tip_tasks_test
+          POSTGRES_USER: tip_app
+          POSTGRES_PASSWORD: test_only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U tip_app -d tip_tasks_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://tip_app:test_only@127.0.0.1:5432/tip_tasks_test
+    defaults:
+      run:
+        working-directory: practice-${{ matrix.practice }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - if: matrix.practice != '11'
+        run: npm ci
+      - if: matrix.practice != '10'
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/01_schema.sql -f sql/02_seed.sql
+      - if: matrix.practice == '11'
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f checks/schema.check.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/04_variant.sql
+      - if: matrix.practice == '10' || matrix.practice == '12'
+        run: npm test
+      - if: matrix.practice == '13' || matrix.practice == '14'
+        run: |
+          npm run quality
+          npm run test:db
+      - if: matrix.practice == '14'
+        run: |
+          npm run release:files
+          docker build --tag tip-pr14:test .
